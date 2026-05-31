@@ -1,6 +1,9 @@
 # Backends
 
-Three first-class backends. Add more by writing a small adapter (60 lines).
+Three first-class backends. Add more by writing a small adapter (around sixty
+lines). Every backend speaks the OpenAI-compatible surface, returns buffered
+JSON for a normal request, and passes the upstream's native server-sent events
+straight through when the request sets `stream: true`.
 
 ## Ollama
 
@@ -8,14 +11,23 @@ Three first-class backends. Add more by writing a small adapter (60 lines).
 local:
   type: ollama
   endpoint: http://localhost:11434
-  models: [llama3.2:3b, qwen2.5-coder:7b]
+  families:
+    qwen-coder: qwen2.5-coder:7b
+    gemma: gemma3:12b
+    llama: llama4:16x17b
+  models: [llama4:16x17b, qwen2.5-coder:7b, gemma3:12b]
+  p50Ms: 1800
 ```
 
-The endpoint is the Ollama server. `models` is optional metadata used for the `/v1/models` listing.
+The router talks to Ollama 0.5 at `endpoint` over its OpenAI-compatible
+`/v1/chat/completions`, including native streaming. The concrete model is
+resolved from `families` for the classifier's family: code to Qwen 2.5 Coder,
+images to Gemma 3, the rest to Llama 4. When the client sends an explicit model
+name instead of `auto`, that name is passed through. `models[0]` is the fallback
+when nothing else resolves, and `models` also feeds the `/v1/models` listing.
 
-The actual model is picked by the request: if the client sends `model: "auto"` (recommended), the router uses `models[0]`. If the client sends a specific model name, it's passed through to Ollama.
-
-For multi-machine Ollama, run an HAProxy or Nginx in front and point this `endpoint` at it.
+For multi-machine Ollama, run an HAProxy or Nginx in front and point `endpoint`
+at it.
 
 ## SarmaLink-AI
 
@@ -24,11 +36,12 @@ sarmalink:
   type: sarmalink
   endpoint: https://api.sarmalink.ai/v1
   model: smart
+  p50Ms: 600
 ```
 
-Modes available: `smart`, `reasoner`, `live`, `fast`, `coder`, `vision`. Set `SARMALINK_API_KEY` env var.
-
-The router talks OpenAI-compatible to SarmaLink, so streaming, function-calling, and JSON mode all flow through unchanged.
+Modes available: `smart`, `reasoner`, `live`, `fast`, `coder`, `vision`. Set the
+`SARMALINK_API_KEY` environment variable. The router talks OpenAI-compatible to
+SarmaLink, so streaming, tool calls, and JSON mode flow through unchanged.
 
 ## OpenAI
 
@@ -37,9 +50,11 @@ frontier:
   type: openai
   endpoint: https://api.openai.com/v1
   model: gpt-4o
+  p50Ms: 900
 ```
 
-Set `OPENAI_API_KEY`. The endpoint can be swapped for Azure OpenAI Service, OpenRouter, Together.ai, or any other OpenAI-compatible provider:
+Set `OPENAI_API_KEY`. The endpoint can be swapped for Azure OpenAI Service,
+OpenRouter, Together.ai, or any other OpenAI-compatible provider:
 
 ```yaml
 frontier:
@@ -52,21 +67,27 @@ Yes, you can route through OpenRouter through this router. Inception.
 
 ## Adding a new backend
 
-Create `src/backends/your-name.ts`:
+Create `src/backends/your-name.ts`. Return a `BackendResult`: buffered `json`
+for a normal request, or a `stream` when `body.stream` is set.
 
 ```ts
-export async function runYourBackend(config: any, body: any): Promise<any> {
+import type { BackendResult } from './registry.js'
+
+export async function runYourBackend(config: any, body: any, model?: string): Promise<BackendResult> {
+  const chosen = model || config.model
   const res = await fetch(`${config.endpoint}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.YOUR_API_KEY}` },
-    body: JSON.stringify({ ...body, model: config.model }),
+    body: JSON.stringify({ ...body, model: chosen }),
   })
-  if (!res.ok) throw new Error(`YourBackend ${res.status}`)
-  return res.json()
+  if (!res.ok) throw new Error(`YourBackend ${res.status}: ${await res.text()}`)
+  if (body.stream) return { stream: res.body as ReadableStream, model: chosen }
+  return { json: await res.json(), model: chosen }
 }
 ```
 
-Register in `src/backends/registry.ts`. Add to the Zod schema in `src/config/loader.ts`. Done.
+Register it in `src/backends/registry.ts` and add the type to the Zod schema in
+`src/config/loader.ts`. Done.
 
 ## Rough cost per million tokens (May 2026)
 
@@ -78,4 +99,5 @@ Register in `src/backends/registry.ts`. Add to the Zod schema in `src/config/loa
 | OpenAI gpt-4o-mini | gpt-4o-mini | $0.15 | $0.60 |
 | OpenRouter free | varies | $0 | $0 |
 
-Cost-optimised policies typically save 60-80% versus going straight to gpt-4o.
+Cost-optimised policies typically save 60 to 80 percent versus going straight to
+gpt-4o.

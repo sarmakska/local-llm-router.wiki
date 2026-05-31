@@ -1,5 +1,9 @@
 # Deployment
 
+The router is a stateless Node 24 service. The only persistent state is the
+metrics database, which uses Node's built-in SQLite, so there is no native
+module to compile in the image.
+
 ## Docker
 
 ```bash
@@ -43,12 +47,17 @@ volumes:
   ollama:
 ```
 
-Bring up:
+Bring it up and pull the models named in your policy:
 
 ```bash
 docker compose up -d
-docker compose exec ollama ollama pull llama3.2:3b
+docker compose exec ollama ollama pull llama4:16x17b
+docker compose exec ollama ollama pull qwen2.5-coder:7b
+docker compose exec ollama ollama pull gemma3:12b
 ```
+
+Inside compose the router reaches Ollama at `http://ollama:11434`, so set that
+as the `endpoint` of the local backend in `policy.yaml`.
 
 ## Fly.io
 
@@ -58,7 +67,9 @@ fly secrets set SARMALINK_API_KEY=... OPENAI_API_KEY=...
 fly deploy
 ```
 
-Note: Ollama backend won't work from Fly unless you point it at an external Ollama instance. Set `OLLAMA_URL` to your home GPU rig's tailscale IP for example.
+The Ollama backend will not work from Fly unless you point it at an external
+Ollama instance. Set the local backend `endpoint` to your home GPU rig's
+Tailscale IP, for example.
 
 ## Behind a reverse proxy
 
@@ -70,11 +81,13 @@ llr.your-domain.com {
 }
 ```
 
-HTTPS auto-provisioned. The router has no built-in TLS.
+HTTPS is auto-provisioned. The router has no built-in TLS. Make sure the proxy
+does not buffer `text/event-stream` responses, or streaming will be batched.
 
 ## Persistent metrics
 
-`metrics.db` should survive restarts. Mount it as a volume in Docker, or store on a non-ephemeral filesystem on Fly (mount a Fly Volume).
+`metrics.db` should survive restarts. Mount it as a volume in Docker, or store
+it on a non-ephemeral filesystem on Fly (mount a Fly Volume).
 
 ## Sidecar pattern
 
@@ -90,4 +103,5 @@ services:
     build: ./local-llm-router
 ```
 
-Your API thinks it's talking to OpenAI. It is actually talking to the router on the same Docker network. Latency overhead: under 1ms.
+Your API thinks it is talking to OpenAI. It is actually talking to the router on
+the same Docker network. Latency overhead is under a millisecond.

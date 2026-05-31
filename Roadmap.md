@@ -1,13 +1,20 @@
 # Roadmap
 
-## Shipped (1.0.0)
+## Shipped
 
 - [x] OpenAI-compatible `/v1/chat/completions` endpoint
+- [x] OpenAI Responses API at `/v1/responses`
 - [x] Ollama, SarmaLink-AI, OpenAI backends
-- [x] YAML policy with task / complexity / sensitivity matching
-- [x] SQLite metrics
+- [x] YAML policy with task, complexity, sensitivity, modality matching
+- [x] Model-family routing: Qwen 2.5 Coder, Gemma 3, Llama 4
+- [x] Latency-budget local-vs-cloud decision
+- [x] Vision request classification
+- [x] Streaming passthrough (Ollama 0.5 and cloud backends)
 - [x] Privacy pinning via header
-- [x] Fallback per route
+- [x] Per-route fallback
+- [x] SQLite metrics on `node:sqlite`
+- [x] Rolling A/B with shadow sampling and promotion recommendations
+- [x] JSON metrics summary and Prometheus export
 - [x] Health endpoint
 
 ## Planned
@@ -15,18 +22,14 @@
 - [ ] `/v1/embeddings` endpoint
 - [ ] Hugging Face Inference API backend
 - [ ] vLLM backend for self-hosted GPU
-- [ ] Together.ai backend
-- [ ] Replicate backend
-- [ ] Prometheus metrics export
-- [ ] Web dashboard for route stats
 - [ ] Eval-based A/B promotion (integrate with ai-eval-runner)
+- [ ] OpenTelemetry traces
 
 ## Wishlist
 
 - [ ] Multi-tenant policy: per-tenant policy override
 - [ ] Per-route rate limits
 - [ ] Cost budget enforcement (cap monthly spend per route)
-- [ ] OpenTelemetry traces
 
 ## Won't ship
 
@@ -36,12 +39,14 @@
 
 ## Contributing
 
-PRs welcome. Pick from "Planned", open an issue, fork, branch, push, PR. Keep changes small and focused.
+PRs welcome. Pick from "Planned", open an issue, fork, branch, push, PR. Keep
+changes small and focused.
 
-I won't merge:
+I will not merge:
 
 - Framework swaps (Hono stays)
-- ORM dependencies (no DB migrations needed for metrics)
-- Provider-specific deep features that can't be expressed through the OpenAI-compatible surface
+- ORM dependencies (no migrations needed for metrics)
+- Provider-specific deep features that cannot be expressed through the
+  OpenAI-compatible surface
 
 Releases: see [GitHub Releases](https://github.com/sarmakska/local-llm-router/releases).
