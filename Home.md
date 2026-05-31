@@ -33,6 +33,40 @@ Node 22, TypeScript 5.6, Hono 4, SQLite.
 
 ---
 
+## Architecture
+
+```mermaid
+graph TD
+  C[OpenAI SDK / curl / any client]
+  C -->|"POST /v1/chat/completions"| R[local-llm-router]
+  R --> CL[Classifier]
+  CL -->|task, sensitivity, complexity, tokens| D[Decision engine]
+  D -->|read on startup| P[policy.yaml]
+  D --> O[Ollama local]
+  D --> SL[SarmaLink-AI cloud]
+  D --> OAI[OpenAI frontier]
+  D --> M[Metrics / A/B store]
+```
+
+A request flows through four stages:
+
+1. **Classify.** A cheap, deterministic heuristic inspects the last user message and emits a tag set: task type (code, web search, summarisation, classification, general), complexity (low, medium, high derived from token count), sensitivity (from the `X-LLR-Sensitivity` header), and an estimated token count. No model call, no network hop. Swap in a tiny model classifier later if heuristics stop scaling.
+2. **Decide.** The decision engine walks the policy routes top to bottom and returns the first match. The route names a primary backend and an optional fallback. A `default` route guarantees every request resolves to a backend.
+3. **Dispatch.** The backend registry calls the chosen provider (Ollama, SarmaLink-AI, or OpenAI). On error, the router transparently retries against the fallback backend if one is configured.
+4. **Record.** Every attempt writes backend, latency, success, and any fallback to SQLite for per-route reporting and the rolling A/B loop.
+
+The router is stateless apart from the metrics database, so it scales horizontally behind a load balancer. The policy is validated with Zod at startup, so a malformed file fails fast rather than at request time.
+
+## Real-world use cases
+
+**Cut LLM spend without touching application code.** Point an existing OpenAI client at the router with `model: "auto"`. Short, low-complexity prompts route to a free local Ollama model, common cases route to a mid-tier hosted model, and only the hard slice reaches a frontier provider. The application never learns which backend served it.
+
+**Keep regulated data on-premise.** A clinic or law firm tags sensitive requests with `X-LLR-Sensitivity: high`, or pins by tenant in the policy. Those prompts are routed to the local backend and never leave the machine, while general traffic still benefits from cloud models.
+
+**Add capacity overflow for a self-hosted GPU.** Run Ollama as the primary backend for everyday load and configure a hosted backend as the fallback. When the local model errors or is saturated, the router spills over to the cloud automatically and records the fallback rate so you know when to add GPU.
+
+---
+
 ## Wiki pages
 
 - [Architecture](Architecture) — routing diagram, request flow sequence, component table
