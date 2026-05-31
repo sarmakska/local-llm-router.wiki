@@ -67,6 +67,18 @@ The router is stateless apart from the metrics database, so it scales horizontal
 
 ---
 
+## Troubleshooting
+
+**The server exits immediately on startup with a policy error.** The policy file is validated with Zod before the server binds a port, so a malformed file fails fast. Read the error: it names the failing path in the YAML. Confirm every route has either a `match` plus `backend` or is the `default` route, and that each named backend exists in the `backends` block. Copy `policy.example.yaml` to `policy.yaml` as a known-good baseline and reintroduce your changes from there.
+
+**Every request lands on the wrong backend.** Routes are evaluated top to bottom and the first match wins, so order matters. A broad route placed above a specific one will shadow it. Put the most specific matches (high sensitivity, high complexity) first and the `default` route last. Check the metrics database to see which route actually fired for a given request.
+
+**Requests to Ollama time out or return connection refused.** The router reaches Ollama at `OLLAMA_URL`, default `http://localhost:11434`. Confirm Ollama is running with `ollama list` and that the model named in your policy has been pulled with `ollama pull <model>`. When the router runs inside Docker, `localhost` points at the container, not the host: use `http://host.docker.internal:11434` or join both to the same Docker network.
+
+**Cloud backends return 401 or 403.** The SarmaLink-AI and OpenAI backends read `SARMALINK_API_KEY` and `OPENAI_API_KEY` from the environment. An unset key is the usual cause. If a route names a cloud backend but no key is present, pin that traffic to the local backend or set the key before starting the server.
+
+**Sensitive prompts are leaving the machine.** Privacy pinning depends on the request carrying `X-LLR-Sensitivity: high`, or on a tenant rule in the policy. Confirm the header reaches the router rather than being stripped by an upstream proxy, and that the high-sensitivity route sits above any general route so it is matched first.
+
 ## Wiki pages
 
 - [Architecture](Architecture) — routing diagram, request flow sequence, component table
