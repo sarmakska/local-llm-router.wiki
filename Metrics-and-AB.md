@@ -28,6 +28,11 @@ than returned to a client.
 - `GET /metrics?hours=24` returns Prometheus text exposition.
 - `GET /v1/ab?hours=24` returns the rolling A/B recommendations.
 
+The `hours` window is sanitised on every endpoint. A non-numeric value such as
+`?hours=abc`, a zero, or a negative value falls back to the 24h default rather
+than building a `NaN` or future-dated time bound, and the window is capped at one
+year so a single request cannot scan the whole table.
+
 ## Useful queries
 
 Per-backend success rate over the last 24 hours:
@@ -77,9 +82,19 @@ cheaper or different backend keeps up before you promote it in the policy file.
 `GET /v1/ab` compares each pair over a recent window and emits a recommendation:
 
 - **promote** when the candidate has enough samples, a success rate at least as
-  good as the primary, and lower average latency.
-- **hold** when it has data but does not beat the primary.
+  good as the primary, a lower average latency, and a p95 tail no worse than the
+  primary's.
+- **hold** when it has data but does not clear all four bars. A candidate that
+  wins on the average but loses on the tail lands here.
 - **insufficient-data** when it has not been sampled enough yet.
+
+Each report row carries `primaryAvgLatency`, `candidateAvgLatency`,
+`primaryP95Latency`, and `candidateP95Latency` so you can see exactly why a pair
+landed where it did. The tail check matters because p95, not the mean, is what
+blows an interactive latency budget: a backend that is usually fast but
+occasionally slow will pass an average test and then miss budgets in production.
+When either side has too few samples for a meaningful p95 the tail check is
+skipped so it never vetoes a clear average win on thin data.
 
 This is latency-and-cost optimisation with a real traffic signal. Quality
 scoring is deliberately out of scope here. To add quality-gated promotion, wire
@@ -95,7 +110,13 @@ step.
 llr_backend_calls_total{backend="local"} 128
 llr_backend_success_total{backend="local"} 126
 llr_backend_latency_avg_ms{backend="local"} 940
+llr_backend_latency_p95_ms{backend="local"} 1820
 ```
+
+The `llr_backend_latency_p95_ms` gauge is an approximate p95 over the same
+window, computed with a nearest-rank percentile over the ordered successful
+samples. It only appears for backends with enough samples to be meaningful.
+Graph it next to the average in Grafana to watch the tail, not just the mean.
 
 Scrape it with a standard Prometheus job and graph it in Grafana.
 
